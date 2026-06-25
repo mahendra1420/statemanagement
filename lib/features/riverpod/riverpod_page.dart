@@ -2,20 +2,6 @@
 // riverpod_page.dart
 // -----------------------------------------------------------------------------
 // TECHNIQUE 7 — Riverpod — UI Layer
-//
-// To use Riverpod in UI:
-//   1. Wrap the root app with ProviderScope (done in main.dart).
-//   2. Change widgets to extend ConsumerWidget (instead of StatelessWidget)
-//      or ConsumerStatefulWidget (instead of StatefulWidget).
-//   3. Use ref.watch(provider) to subscribe.
-//   4. Use ref.read(provider.notifier) to call methods.
-//
-// Key Riverpod APIs:
-//   ref.watch(provider)           → Subscribe + rebuild on state change
-//   ref.read(provider)            → Read once, no rebuild (use in callbacks)
-//   ref.read(provider.notifier)   → Get the Notifier instance (for methods)
-//   ref.listen(provider, fn)      → Side effects (navigation, snackbars)
-//   ref.invalidate(provider)      → Force re-initialise the provider
 // =============================================================================
 
 import 'package:flutter/material.dart';
@@ -23,65 +9,94 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/app_theme.dart';
 import '../../shared/widgets/technique_card.dart';
 import '../../shared/widgets/nav_drawer.dart';
+import '../../shared/widgets/rebuild_visualizer.dart';
+import '../../shared/widgets/time_travel_console.dart';
 import 'counter_riverpod_notifier.dart';
 
 // ---------------------------------------------------------------------------
 // RiverpodPage
 // ---------------------------------------------------------------------------
 
-/// Demonstrates Riverpod's [ConsumerWidget] and [ref.watch]/[ref.read] APIs.
-///
-/// Note: [ProviderScope] is placed in main.dart at the app root —
-/// unlike Provider or BLoC, Riverpod providers are global and don't need
-/// to be wrapped around specific pages.
-class RiverpodPage extends ConsumerWidget {
-  // ConsumerWidget gives us a `ref` parameter in build() —
-  // equivalent to StatelessWidget but Riverpod-aware.
+/// Demonstrates Riverpod's [ConsumerStatefulWidget] and [ref.watch]/[ref.read] APIs.
+class RiverpodPage extends ConsumerStatefulWidget {
   const RiverpodPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<RiverpodPage> createState() => _RiverpodPageState();
+}
+
+class _RiverpodPageState extends ConsumerState<RiverpodPage> {
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() {
+      if (mounted) {
+        ref.read(counterRiverpodProvider.notifier).loadState();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     // ref.watch — subscribes this widget to the provider.
-    // This widget rebuilds whenever counterRiverpodProvider emits a new state.
-    final counter = ref.watch(counterRiverpodProvider);
+    final state = ref.watch(counterRiverpodProvider);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Riverpod')),
       drawer: const NavDrawer(currentRoute: '/riverpod'),
-      body: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _RiverpodInfoBanner(),
+      body: Column(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _RiverpodInfoBanner(),
 
-            // Counter card — uses data from ref.watch above
-            TechniqueCard(
-              count: counter.count,
-              gradientStart: AppColors.riverpodStart,
-              gradientEnd: AppColors.riverpodEnd,
-              techniqueName: 'Riverpod',
-              description:
-                  'ref.watch(provider) subscribes this ConsumerWidget.\n'
-                  'ref.read(provider.notifier) calls methods in callbacks.',
-              // ref.read in callbacks — no unnecessary rebuild subscription
-              onIncrement: () => ref
-                  .read(counterRiverpodProvider.notifier)
-                  .increment(),
-              onDecrement: () => ref
-                  .read(counterRiverpodProvider.notifier)
-                  .decrement(),
-              onReset: () =>
-                  ref.read(counterRiverpodProvider.notifier).reset(),
+                  // Counter card — uses data from ref.watch above
+                  RebuildVisualizer(
+                    label: 'Riverpod Card',
+                    child: TechniqueCard(
+                      count: state.counter.count,
+                      gradientStart: AppColors.riverpodStart,
+                      gradientEnd: AppColors.riverpodEnd,
+                      techniqueName: 'Riverpod',
+                      description:
+                          'ref.watch(provider) subscribes this ConsumerWidget.\n'
+                          'ref.read(provider.notifier) calls methods in callbacks.',
+                      onIncrement: () => ref
+                          .read(counterRiverpodProvider.notifier)
+                          .increment(),
+                      onDecrement: () => ref
+                          .read(counterRiverpodProvider.notifier)
+                          .decrement(),
+                      onReset: () =>
+                          ref.read(counterRiverpodProvider.notifier).reset(),
+                    ),
+                  ),
+
+                  // Demonstrates Consumer widget for granular rebuilds
+                  _GranularConsumerPanel(),
+
+                  _RiverpodCodePanel(),
+
+                  const SizedBox(height: 24),
+                ],
+              ),
             ),
-
-            // Demonstrates Consumer widget for granular rebuilds
-            _GranularConsumerPanel(ref: ref),
-
-            _RiverpodCodePanel(),
-
-            const SizedBox(height: 24),
-          ],
-        ),
+          ),
+          TimeTravelConsole(
+            history: state.history,
+            currentIndex: state.currentIndex,
+            canUndo: state.currentIndex > 0,
+            canRedo: state.currentIndex < state.history.length - 1,
+            onUndo: () => ref.read(counterRiverpodProvider.notifier).undo(),
+            onRedo: () => ref.read(counterRiverpodProvider.notifier).redo(),
+            onIndexChanged: (idx) => ref.read(counterRiverpodProvider.notifier).scrub(idx),
+            gradientStart: AppColors.riverpodStart,
+            gradientEnd: AppColors.riverpodEnd,
+          ),
+        ],
       ),
     );
   }
@@ -91,49 +106,46 @@ class RiverpodPage extends ConsumerWidget {
 // _GranularConsumerPanel (private)
 // ---------------------------------------------------------------------------
 
-/// Uses a [Consumer] widget for a portion of the UI that needs its own
-/// subscription scope — useful when the parent doesn't need to rebuild.
 class _GranularConsumerPanel extends StatelessWidget {
-  final WidgetRef ref;
-
-  const _GranularConsumerPanel({required this.ref});
+  const _GranularConsumerPanel();
 
   @override
   Widget build(BuildContext context) {
-    // Consumer is the widget equivalent of ConsumerWidget.
-    // It gives ref to a specific sub-tree without converting the parent.
     return Consumer(
       builder: (context, ref, child) {
         // Selective watch: only subscribe to the count integer
         final count = ref.watch(
-          counterRiverpodProvider.select((state) => state.count),
+          counterRiverpodProvider.select((state) => state.counter.count),
         );
 
-        return Container(
-          margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: AppColors.riverpodStart.withValues(alpha: 0.08),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-                color: AppColors.riverpodStart.withValues(alpha: 0.3)),
-          ),
-          child: Row(
-            children: [
-              Icon(Icons.shield_rounded,
-                  color: AppColors.riverpodStart, size: 22),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'Consumer with .select() — compile-safe granular rebuild.\n'
-                  'Selected count: $count',
-                  style: const TextStyle(
-                      color: AppColors.textSecondary,
-                      fontSize: 13,
-                      height: 1.5),
+        return RebuildVisualizer(
+          label: 'Riverpod Select',
+          child: Container(
+            margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: AppColors.riverpodStart.withOpacity(0.08),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                  color: AppColors.riverpodStart.withOpacity(0.3)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.shield_rounded,
+                    color: AppColors.riverpodStart, size: 22),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Consumer with .select() — compile-safe granular rebuild.\n'
+                    'Selected count: $count',
+                    style: const TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 13,
+                        height: 1.5),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },
@@ -154,15 +166,15 @@ class _RiverpodInfoBanner extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [
-            AppColors.riverpodStart.withValues(alpha: 0.15),
-            AppColors.riverpodEnd.withValues(alpha: 0.08),
+            AppColors.riverpodStart.withOpacity(0.15),
+            AppColors.riverpodEnd.withOpacity(0.08),
           ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-            color: AppColors.riverpodStart.withValues(alpha: 0.3)),
+            color: AppColors.riverpodStart.withOpacity(0.3)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,

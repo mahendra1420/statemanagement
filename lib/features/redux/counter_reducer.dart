@@ -2,59 +2,99 @@
 // counter_reducer.dart
 // -----------------------------------------------------------------------------
 // TECHNIQUE 10 — Redux — Reducer (pure function)
-//
-// A REDUCER is a PURE FUNCTION that takes the current state and an action,
-// and returns the NEXT state. It must be:
-//
-//   Pure:       Same inputs always produce same output.
-//   No side effects: No HTTP calls, no logging, no mutations.
-//   Immutable:  Always return a new state object; never mutate the old one.
-//
-// Signature: (AppState, dynamic) → AppState
-//
-// In larger apps, you split reducers by feature (combineReducers):
-//   final rootReducer = combineReducers<AppState>([
-//     TypedReducer<AppState, IncrementAction>(counterReducer),
-//     TypedReducer<AppState, DecrementAction>(counterReducer),
-//   ]);
 // =============================================================================
 
 import 'counter_actions.dart';
 import 'redux_state.dart';
 
-// ---------------------------------------------------------------------------
-// counterReducer  (pure function)
-// ---------------------------------------------------------------------------
-
 /// The top-level reducer for the counter feature.
-///
-/// Receives every dispatched action. Uses pattern matching on action type
-/// to determine the next state. All unhandled actions return [state] unchanged.
-///
-/// IMPORTANT: Never mutate [state] — always return a new [AppState].
 AppState counterReducer(AppState state, dynamic action) {
-  // Pattern match on action type using if-else chains (idiomatic Dart Redux).
-  // In larger apps, use TypedReducer from redux package for type safety.
-  if (action is IncrementAction) {
+  if (action is LoadHydratedAction) {
     return state.copyWith(
-      count: state.count + action.step,
+      count: action.count,
+      lastAction: 'Hydrated',
+      history: [action.count],
+      currentIndex: 0,
+    );
+  }
+
+  if (action is IncrementAction) {
+    final nextVal = state.count + action.step;
+    final historyList = List<int>.from(state.history.sublist(0, state.currentIndex + 1));
+    historyList.add(nextVal);
+    if (historyList.length > 20) {
+      historyList.removeAt(0);
+    }
+    return state.copyWith(
+      count: nextVal,
       lastAction: 'Incremented by ${action.step}',
+      history: historyList,
+      currentIndex: historyList.length - 1,
     );
   }
 
   if (action is DecrementAction) {
+    final nextVal = state.count - action.step;
+    final historyList = List<int>.from(state.history.sublist(0, state.currentIndex + 1));
+    historyList.add(nextVal);
+    if (historyList.length > 20) {
+      historyList.removeAt(0);
+    }
     return state.copyWith(
-      count: state.count - action.step,
+      count: nextVal,
       lastAction: 'Decremented by ${action.step}',
+      history: historyList,
+      currentIndex: historyList.length - 1,
     );
   }
 
   if (action is ResetAction) {
-    // Guard: return same state object if already at zero — avoids rebuild
     if (state.count == 0) return state;
-    return state.copyWith(count: 0, lastAction: 'Reset');
+    final historyList = List<int>.from(state.history.sublist(0, state.currentIndex + 1));
+    historyList.add(0);
+    if (historyList.length > 20) {
+      historyList.removeAt(0);
+    }
+    return state.copyWith(
+      count: 0,
+      lastAction: 'Reset',
+      history: historyList,
+      currentIndex: historyList.length - 1,
+    );
   }
 
-  // All unhandled actions pass through unchanged — required in Redux.
+  if (action is UndoAction) {
+    if (state.currentIndex > 0) {
+      final nextIndex = state.currentIndex - 1;
+      final nextCount = state.history[nextIndex];
+      return state.copyWith(
+        count: nextCount,
+        lastAction: 'Undo to $nextCount',
+        currentIndex: nextIndex,
+      );
+    }
+  }
+
+  if (action is RedoAction) {
+    if (state.currentIndex < state.history.length - 1) {
+      final nextIndex = state.currentIndex + 1;
+      final nextCount = state.history[nextIndex];
+      return state.copyWith(
+        count: nextCount,
+        lastAction: 'Redo to $nextCount',
+        currentIndex: nextIndex,
+      );
+    }
+  }
+
+  if (action is ScrubAction) {
+    final nextCount = state.history[action.index];
+    return state.copyWith(
+      count: nextCount,
+      lastAction: 'Scrubbed to $nextCount',
+      currentIndex: action.index,
+    );
+  }
+
   return state;
 }

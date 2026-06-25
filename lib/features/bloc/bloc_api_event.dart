@@ -14,7 +14,14 @@ sealed class PostsApiEvent {
 
 /// Trigger GET /posts (list).
 final class FetchPostsEvent extends PostsApiEvent {
-  const FetchPostsEvent();
+  final String? query;
+  final bool forceRefresh;
+  const FetchPostsEvent({this.query, this.forceRefresh = false});
+}
+
+/// Trigger GET /posts (next page load).
+final class FetchNextPageEvent extends PostsApiEvent {
+  const FetchNextPageEvent();
 }
 
 /// Trigger GET /posts/{id}.

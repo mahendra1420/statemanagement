@@ -4,26 +4,7 @@
 // TECHNIQUE 5 — Provider (package:provider)
 //
 // Provider is the most popular Flutter state management solution.
-// It is built on top of InheritedWidget but with much simpler API:
-//
-//  SETUP:
-//   ChangeNotifierProvider<CounterProvider>(
-//     create: (_) => CounterProvider(),  ← creates AND auto-disposes
-//     child: ...,
-//   )
-//
-//  READ (rebuild on change):
-//   final counter = context.watch<CounterProvider>();
-//
-//  ACT (no rebuild):
-//   context.read<CounterProvider>().increment();
-//
-//  SELECTIVE REBUILD:
-//   context.select<CounterProvider, int>((p) => p.counter.count)
-//
-// context.watch   → subscribes, rebuilds when notifyListeners() fires
-// context.read    → gets instance without subscribing (use in callbacks)
-// context.select  → subscribes only to a specific part of the model
+// It is built on top of InheritedWidget but with much simpler API.
 // =============================================================================
 
 import 'package:flutter/material.dart';
@@ -31,6 +12,8 @@ import 'package:provider/provider.dart';
 import '../../core/app_theme.dart';
 import '../../shared/widgets/technique_card.dart';
 import '../../shared/widgets/nav_drawer.dart';
+import '../../shared/widgets/rebuild_visualizer.dart';
+import '../../shared/widgets/time_travel_console.dart';
 import 'counter_provider.dart';
 
 // ---------------------------------------------------------------------------
@@ -38,19 +21,13 @@ import 'counter_provider.dart';
 // ---------------------------------------------------------------------------
 
 /// Demonstrates the [Provider] package via [ChangeNotifierProvider].
-///
-/// [ChangeNotifierProvider] is placed here (at route level) so it owns
-/// and disposes the [CounterProvider] when this page is removed from the tree.
 class ProviderPage extends StatelessWidget {
   const ProviderPage({super.key});
 
   @override
   Widget build(BuildContext context) {
-    // ChangeNotifierProvider wraps the body so all descendants can access it.
-    // `create` is called ONCE — the notifier lives as long as the provider does.
-    // `dispose` is called automatically when the provider is removed from tree.
     return ChangeNotifierProvider<CounterProvider>(
-      create: (_) => CounterProvider(),
+      create: (_) => CounterProvider()..loadState(),
       child: Scaffold(
         appBar: AppBar(title: const Text('Provider')),
         drawer: const NavDrawer(currentRoute: '/provider'),
@@ -64,24 +41,41 @@ class ProviderPage extends StatelessWidget {
 // _ProviderBody (private)
 // ---------------------------------------------------------------------------
 
-/// The body is separated into its own widget so that Provider is in scope
-/// by the time build() runs (it must be below ChangeNotifierProvider in tree).
 class _ProviderBody extends StatelessWidget {
   const _ProviderBody();
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: const [
-          _ProviderInfoBanner(),
-          _ProviderCounterCard(),
-          _WatchVsReadPanel(),
-          _ProviderCodePanel(),
-          SizedBox(height: 24),
-        ],
-      ),
+    final provider = context.watch<CounterProvider>();
+
+    return Column(
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: const [
+                _ProviderInfoBanner(),
+                _ProviderCounterCard(),
+                _WatchVsReadPanel(),
+                _ProviderCodePanel(),
+                SizedBox(height: 24),
+              ],
+            ),
+          ),
+        ),
+        TimeTravelConsole(
+          history: provider.history,
+          currentIndex: provider.currentIndex,
+          canUndo: provider.currentIndex > 0,
+          canRedo: provider.currentIndex < provider.history.length - 1,
+          onUndo: () => context.read<CounterProvider>().undo(),
+          onRedo: () => context.read<CounterProvider>().redo(),
+          onIndexChanged: (idx) => context.read<CounterProvider>().scrub(idx),
+          gradientStart: AppColors.providerStart,
+          gradientEnd: AppColors.providerEnd,
+        ),
+      ],
     );
   }
 }
@@ -90,30 +84,27 @@ class _ProviderBody extends StatelessWidget {
 // _ProviderCounterCard (private)
 // ---------------------------------------------------------------------------
 
-/// Uses context.watch to subscribe to CounterProvider.
-/// Rebuilds whenever CounterProvider calls notifyListeners().
 class _ProviderCounterCard extends StatelessWidget {
   const _ProviderCounterCard();
 
   @override
   Widget build(BuildContext context) {
-    // context.watch<T>() — subscribes this widget; rebuilds when T changes.
-    // This is equivalent to Consumer<T> but more concise.
     final provider = context.watch<CounterProvider>();
 
-    return TechniqueCard(
-      count: provider.counter.count,
-      gradientStart: AppColors.providerStart,
-      gradientEnd: AppColors.providerEnd,
-      techniqueName: 'Provider',
-      description:
-          'context.watch<CounterProvider>() subscribes this widget.\n'
-          'context.read<CounterProvider>() is used in callbacks.',
-      // context.read is used inside callbacks (not during build) to avoid
-      // unnecessary subscriptions when we only need to call a method.
-      onIncrement: () => context.read<CounterProvider>().increment(),
-      onDecrement: () => context.read<CounterProvider>().decrement(),
-      onReset: () => context.read<CounterProvider>().reset(),
+    return RebuildVisualizer(
+      label: 'Provider Card',
+      child: TechniqueCard(
+        count: provider.counter.count,
+        gradientStart: AppColors.providerStart,
+        gradientEnd: AppColors.providerEnd,
+        techniqueName: 'Provider',
+        description:
+            'context.watch<CounterProvider>() subscribes this widget.\n'
+            'context.read<CounterProvider>() is used in callbacks.',
+        onIncrement: () => context.read<CounterProvider>().increment(),
+        onDecrement: () => context.read<CounterProvider>().decrement(),
+        onReset: () => context.read<CounterProvider>().reset(),
+      ),
     );
   }
 }
@@ -122,50 +113,48 @@ class _ProviderCounterCard extends StatelessWidget {
 // _WatchVsReadPanel (private)
 // ---------------------------------------------------------------------------
 
-/// Demonstrates context.select — subscribes to only part of the model.
-/// This widget only rebuilds when the count value itself changes,
-/// NOT if other fields of CounterProvider change.
 class _WatchVsReadPanel extends StatelessWidget {
   const _WatchVsReadPanel();
 
   @override
   Widget build(BuildContext context) {
-    // context.select<T, R> — most granular subscription.
-    // Only rebuilds when the selected value (int count) changes.
     final count = context.select<CounterProvider, int>(
       (p) => p.counter.count,
     );
 
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: AppColors.providerStart.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(14),
-        border:
-            Border.all(color: AppColors.providerStart.withValues(alpha: 0.3)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Icon(Icons.tune_rounded, color: AppColors.providerStart, size: 20),
-            const SizedBox(width: 8),
-            Text('context.select — granular rebuild',
-                style: TextStyle(
-                    color: AppColors.providerStart,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13)),
-          ]),
-          const SizedBox(height: 10),
-          Text(
-            'This panel uses context.select<CounterProvider, int>(...) '
-            'and only rebuilds when the count integer changes. '
-            'Current selected count: $count',
-            style: const TextStyle(
-                color: AppColors.textSecondary, fontSize: 13, height: 1.5),
-          ),
-        ],
+    return RebuildVisualizer(
+      label: 'Provider Select',
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: AppColors.providerStart.withOpacity(0.08),
+          borderRadius: BorderRadius.circular(14),
+          border:
+              Border.all(color: AppColors.providerStart.withOpacity(0.3)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              Icon(Icons.tune_rounded, color: AppColors.providerStart, size: 20),
+              const SizedBox(width: 8),
+              Text('context.select — granular rebuild',
+                  style: TextStyle(
+                      color: AppColors.providerStart,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13)),
+            ]),
+            const SizedBox(height: 10),
+            Text(
+              'This panel uses context.select<CounterProvider, int>(...) '
+              'and only rebuilds when the count integer changes. '
+              'Current selected count: $count',
+              style: const TextStyle(
+                  color: AppColors.textSecondary, fontSize: 13, height: 1.5),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -186,15 +175,15 @@ class _ProviderInfoBanner extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [
-            AppColors.providerStart.withValues(alpha: 0.15),
-            AppColors.providerEnd.withValues(alpha: 0.08),
+            AppColors.providerStart.withOpacity(0.15),
+            AppColors.providerEnd.withOpacity(0.08),
           ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(20),
         border:
-            Border.all(color: AppColors.providerStart.withValues(alpha: 0.3)),
+            Border.all(color: AppColors.providerStart.withOpacity(0.3)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,

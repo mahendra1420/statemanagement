@@ -29,53 +29,77 @@ class GetxApiPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Inject the controller into GetX's dependency registry.
+    // If it's already registered, Get.put returns it.
     final controller = Get.put(PostsGetxApiController());
 
     return Scaffold(
       appBar: AppBar(title: const Text('GetX — API')),
       drawer: const NavDrawer(currentRoute: '/getx-api'),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Info banner
-            ApiInfoBanner(
-              title: 'GetX — CRUD API',
-              description:
-                  'PostsGetxApiController holds Rx<PostsApiState> observable.\n'
-                  'UI wraps reactive views in Obx(() => ...).\n'
-                  'GetX auto-tracks Rx reads and rebuilds on value shifts.\n'
-                  'Calls do not require context: controller.fetchPosts().',
-              gradientStart: AppColors.getxStart,
-              gradientEnd: AppColors.getxEnd,
-              icon: Icons.flash_on_rounded,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Static header container
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Info banner
+                ApiInfoBanner(
+                  title: 'GetX — CRUD API',
+                  description:
+                      'PostsGetxApiController holds Rx<PostsApiState> observable.\n'
+                      'UI uses the native GetX debounce worker and scroll controller.\n'
+                      'Obx auto-tracks Rx reads and rebuilds on value shifts.\n'
+                      'Uses PostRepository for cache-first offline support.',
+                  gradientStart: AppColors.getxStart,
+                  gradientEnd: AppColors.getxEnd,
+                  icon: Icons.flash_on_rounded,
+                ),
+                const SizedBox(height: 12),
+
+                // HTTP Method buttons — use controller reference
+                Obx(() {
+                  final state = controller.apiState.value;
+                  return OperationButtons(
+                    isLoading: state.isLoading,
+                    onGetAll: () => controller.fetchPosts(forceRefresh: true),
+                    onGetOne: controller.fetchPost,
+                    onPost: controller.createPost,
+                    onPut: controller.updatePost,
+                    onDelete: controller.deletePost,
+                  );
+                }),
+                const SizedBox(height: 4),
+
+                // Search Input
+                ApiSearchBar(
+                  controller: controller.searchController,
+                  onChanged: (val) => controller.searchQuery.value = val,
+                  onClear: () {
+                    controller.searchController.clear();
+                    controller.searchQuery.value = '';
+                  },
+                ),
+                const SizedBox(height: 4),
+
+                // Status badge
+                Obx(() => StatusBadge(status: controller.apiState.value.status)),
+              ],
             ),
-            const SizedBox(height: 12),
+          ),
+          const SizedBox(height: 12),
 
-            // HTTP Method buttons — use controller reference
-            Obx(() {
-              final state = controller.apiState.value;
-              return OperationButtons(
-                isLoading: state.isLoading,
-                onGetAll: controller.fetchPosts,
-                onGetOne: controller.fetchPost,
-                onPost: controller.createPost,
-                onPut: controller.updatePost,
-                onDelete: controller.deletePost,
-              );
-            }),
-            const SizedBox(height: 12),
-
-            // Status badge
-            Obx(() => StatusBadge(status: controller.apiState.value.status)),
-            const SizedBox(height: 12),
-
-            // Response display
-            Obx(() => ApiResponsePanel(state: controller.apiState.value)),
-            const SizedBox(height: 24),
-          ],
-        ),
+          // Scrollable Response Area
+          Expanded(
+            child: Obx(
+              () => ApiResponsePanel(
+                state: controller.apiState.value,
+                scrollController: controller.scrollController,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

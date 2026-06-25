@@ -24,6 +24,10 @@ import '../../core/app_theme.dart';
 import '../../shared/models/counter_model.dart';
 import '../../shared/widgets/technique_card.dart';
 import '../../shared/widgets/nav_drawer.dart';
+import '../../shared/widgets/rebuild_visualizer.dart';
+import '../../shared/widgets/time_travel_console.dart';
+import '../../shared/repositories/post_repository.dart';
+import '../../shared/services/state_logger.dart';
 
 // ---------------------------------------------------------------------------
 // SetStatePage
@@ -53,32 +57,105 @@ class _SetStatePageState extends State<SetStatePage> {
   /// best-practice immutable state even with setState.
   CounterModel _counter = const CounterModel(label: 'setState counter');
 
+  /// State history stack for time travel.
+  List<int> _history = [0];
+  int _currentIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadState();
+  }
+
+  Future<void> _loadState() async {
+    final val = await PostRepository.instance.loadCounter('setState');
+    setState(() {
+      _counter = _counter.copyWith(count: val);
+      _history = [val];
+      _currentIndex = 0;
+    });
+  }
+
+  void _updateHistory(int newValue) {
+    _history = _history.sublist(0, _currentIndex + 1);
+    _history.add(newValue);
+    if (_history.length > 20) {
+      _history.removeAt(0);
+    }
+    _currentIndex = _history.length - 1;
+    PostRepository.instance.saveCounter('setState', newValue);
+  }
+
   // --------------------------------------------------------------------------
   // Event Handlers
   // --------------------------------------------------------------------------
 
   /// Increments the counter.
-  ///
-  /// [setState] tells Flutter the state has changed and schedules a rebuild.
-  /// The callback inside setState performs the actual state mutation.
   void _increment() {
+    StateLogger.instance.log('setState', LogType.action, 'Increment counter');
     setState(() {
       _counter = _counter.increment();
+      _updateHistory(_counter.count);
     });
+    StateLogger.instance.log('setState', LogType.stateChange, 'Value: ${_counter.count}');
   }
 
   /// Decrements the counter.
   void _decrement() {
+    StateLogger.instance.log('setState', LogType.action, 'Decrement counter');
     setState(() {
       _counter = _counter.decrement();
+      _updateHistory(_counter.count);
     });
+    StateLogger.instance.log('setState', LogType.stateChange, 'Value: ${_counter.count}');
   }
 
   /// Resets the counter to zero.
   void _reset() {
+    StateLogger.instance.log('setState', LogType.action, 'Reset counter');
     setState(() {
       _counter = _counter.reset();
+      _updateHistory(_counter.count);
     });
+    StateLogger.instance.log('setState', LogType.stateChange, 'Value: ${_counter.count}');
+  }
+
+  // --------------------------------------------------------------------------
+  // Time Travel Handlers
+  // --------------------------------------------------------------------------
+
+  void _undo() {
+    if (_currentIndex > 0) {
+      StateLogger.instance.log('setState', LogType.action, 'Undo state');
+      setState(() {
+        _currentIndex--;
+        _counter = _counter.copyWith(count: _history[_currentIndex]);
+        PostRepository.instance.saveCounter('setState', _counter.count);
+      });
+      StateLogger.instance.log('setState', LogType.stateChange, 'Value: ${_counter.count}');
+    }
+  }
+
+  void _redo() {
+    if (_currentIndex < _history.length - 1) {
+      StateLogger.instance.log('setState', LogType.action, 'Redo state');
+      setState(() {
+        _currentIndex++;
+        _counter = _counter.copyWith(count: _history[_currentIndex]);
+        PostRepository.instance.saveCounter('setState', _counter.count);
+      });
+      StateLogger.instance.log('setState', LogType.stateChange, 'Value: ${_counter.count}');
+    }
+  }
+
+  void _scrub(int index) {
+    StateLogger.instance.log('setState', LogType.action, 'Scrub to history index $index');
+    setState(() {
+      _currentIndex = index;
+      _counter = _counter.copyWith(count: _history[_currentIndex]);
+      PostRepository.instance.saveCounter('setState', _counter.count);
+    });
+    StateLogger.instance.log('setState', LogType.stateChange, 'Value: ${_counter.count}');
   }
 
   // --------------------------------------------------------------------------
@@ -90,38 +167,44 @@ class _SetStatePageState extends State<SetStatePage> {
     return Scaffold(
       appBar: AppBar(title: const Text('setState')),
       drawer: const NavDrawer(currentRoute: '/set-state'),
-      body: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // -- Info banner -------------------------------------------------
-            _InfoBanner(
-              gradientStart: AppColors.setStateStart,
-              gradientEnd: AppColors.setStateEnd,
-              icon: Icons.refresh_rounded,
-              title: 'setState',
-              description:
-                  'The simplest Flutter state tool. State lives inside '
-                  'the widget\'s State object. Calling setState() triggers '
-                  'a local rebuild.',
-            ),
+      body: Column(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // -- Info banner -------------------------------------------------
+                  _InfoBanner(
+                    gradientStart: AppColors.setStateStart,
+                    gradientEnd: AppColors.setStateEnd,
+                    icon: Icons.refresh_rounded,
+                    title: 'setState',
+                    description:
+                        'The simplest Flutter state tool. State lives inside '
+                        'the widget\'s State object. Calling setState() triggers '
+                        'a local rebuild.',
+                  ),
 
-            // -- Live counter card -------------------------------------------
-            TechniqueCard(
-              count: _counter.count,
-              gradientStart: AppColors.setStateStart,
-              gradientEnd: AppColors.setStateEnd,
-              techniqueName: 'setState',
-              description: 'State is local to this widget.\n'
-                  'Only this widget rebuilds when the counter changes.',
-              onIncrement: _increment,
-              onDecrement: _decrement,
-              onReset: _reset,
-            ),
+                  // -- Live counter card -------------------------------------------
+                  RebuildVisualizer(
+                    label: 'setState Card',
+                    child: TechniqueCard(
+                      count: _counter.count,
+                      gradientStart: AppColors.setStateStart,
+                      gradientEnd: AppColors.setStateEnd,
+                      techniqueName: 'setState',
+                      description: 'State is local to this widget.\n'
+                          'Only this widget rebuilds when the counter changes.',
+                      onIncrement: _increment,
+                      onDecrement: _decrement,
+                      onReset: _reset,
+                    ),
+                  ),
 
-            // -- Code explanation panel --------------------------------------
-            _CodePanel(
-              code: '''// 1. Extend StatefulWidget
+                  // -- Code explanation panel --------------------------------------
+                  _CodePanel(
+                    code: '''// 1. Extend StatefulWidget
 class MyPage extends StatefulWidget { ... }
 
 // 2. Keep mutable state in the State class
@@ -135,11 +218,25 @@ class _MyPageState extends State<MyPage> {
     });
   }
 }''',
-            ),
+                  ),
 
-            const SizedBox(height: 24),
-          ],
-        ),
+                  const SizedBox(height: 24),
+                ],
+              ),
+            ),
+          ),
+          TimeTravelConsole(
+            history: _history,
+            currentIndex: _currentIndex,
+            canUndo: _currentIndex > 0,
+            canRedo: _currentIndex < _history.length - 1,
+            onUndo: _undo,
+            onRedo: _redo,
+            onIndexChanged: _scrub,
+            gradientStart: AppColors.setStateStart,
+            gradientEnd: AppColors.setStateEnd,
+          ),
+        ],
       ),
     );
   }
@@ -149,8 +246,6 @@ class _MyPageState extends State<MyPage> {
 // _InfoBanner (file-private reusable widget)
 // ---------------------------------------------------------------------------
 
-/// Gradient banner shown at the top of each technique page that provides
-/// a short, human-friendly explanation of the approach.
 class _InfoBanner extends StatelessWidget {
   final Color gradientStart;
   final Color gradientEnd;
@@ -174,15 +269,15 @@ class _InfoBanner extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [
-            gradientStart.withValues(alpha: 0.15),
-            gradientEnd.withValues(alpha: 0.08),
+            gradientStart.withOpacity(0.15),
+            gradientEnd.withOpacity(0.08),
           ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: gradientStart.withValues(alpha: 0.3),
+          color: gradientStart.withOpacity(0.3),
           width: 1,
         ),
       ),
@@ -221,9 +316,6 @@ class _InfoBanner extends StatelessWidget {
 // _CodePanel (file-private)
 // ---------------------------------------------------------------------------
 
-/// A styled "code snippet" panel that shows pseudocode for the technique.
-/// For a real app you might use a syntax-highlighting package, but here
-/// we keep zero external dependencies.
 class _CodePanel extends StatelessWidget {
   final String code;
 

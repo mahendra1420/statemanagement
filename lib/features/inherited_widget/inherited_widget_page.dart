@@ -17,6 +17,8 @@ import 'package:flutter/material.dart';
 import '../../core/app_theme.dart';
 import '../../shared/widgets/technique_card.dart';
 import '../../shared/widgets/nav_drawer.dart';
+import '../../shared/widgets/rebuild_visualizer.dart';
+import '../../shared/widgets/time_travel_console.dart';
 import 'counter_inherited_widget.dart';
 
 // ---------------------------------------------------------------------------
@@ -34,29 +36,48 @@ class InheritedWidgetPage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('InheritedWidget')),
       drawer: const NavDrawer(currentRoute: '/inherited-widget'),
-      // -- CounterScope wraps the body ----------------------------------------
-      // Any descendant inside this body can call CounterScope.of(context).
-      // We do NOT pass the counter or callbacks to children explicitly.
       body: CounterScope(
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // -- Info banner -----------------------------------------------
-              _InheritedInfoBanner(),
+        child: Column(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // -- Info banner -----------------------------------------------
+                    _InheritedInfoBanner(),
 
-              // -- The counter card (reads from CounterScope) ----------------
-              _CounterDisplay(),
+                    // -- The counter card (reads from CounterScope) ----------------
+                    _CounterDisplay(),
 
-              // -- Proof of propagation: a separate child widget -------------
-              _TreeProofWidget(),
+                    // -- Proof of propagation: a separate child widget -------------
+                    _TreeProofWidget(),
 
-              // -- Code panel ------------------------------------------------
-              _InheritedCodePanel(),
+                    // -- Code panel ------------------------------------------------
+                    _InheritedCodePanel(),
 
-              const SizedBox(height: 24),
-            ],
-          ),
+                    const SizedBox(height: 24),
+                  ],
+                ),
+              ),
+            ),
+            Builder(
+              builder: (context) {
+                final scope = CounterScope.of(context);
+                return TimeTravelConsole(
+                  history: scope.history,
+                  currentIndex: scope.currentIndex,
+                  canUndo: scope.currentIndex > 0,
+                  canRedo: scope.currentIndex < scope.history.length - 1,
+                  onUndo: scope.undo,
+                  onRedo: scope.redo,
+                  onIndexChanged: scope.scrub,
+                  gradientStart: AppColors.inheritedStart,
+                  gradientEnd: AppColors.inheritedEnd,
+                );
+              },
+            ),
+          ],
         ),
       ),
     );
@@ -68,25 +89,25 @@ class InheritedWidgetPage extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 /// Reads the counter from [CounterScope] and renders the [TechniqueCard].
-///
-/// Notice: no counter data passed via constructor — it comes from the tree.
 class _CounterDisplay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    // This call registers THIS widget to rebuild when CounterScope's data changes.
     final scope = CounterScope.of(context);
 
-    return TechniqueCard(
-      count: scope.counter.count,
-      gradientStart: AppColors.inheritedStart,
-      gradientEnd: AppColors.inheritedEnd,
-      techniqueName: 'InheritedWidget',
-      description:
-          'No constructor drilling! This card accesses the counter\n'
-          'directly from the widget tree via CounterScope.of(context).',
-      onIncrement: scope.increment,
-      onDecrement: scope.decrement,
-      onReset: scope.reset,
+    return RebuildVisualizer(
+      label: 'InheritedWidget Card',
+      child: TechniqueCard(
+        count: scope.counter.count,
+        gradientStart: AppColors.inheritedStart,
+        gradientEnd: AppColors.inheritedEnd,
+        techniqueName: 'InheritedWidget',
+        description:
+            'No constructor drilling! This card accesses the counter\n'
+            'directly from the widget tree via CounterScope.of(context).',
+        onIncrement: scope.increment,
+        onDecrement: scope.decrement,
+        onReset: scope.reset,
+      ),
     );
   }
 }
@@ -95,57 +116,55 @@ class _CounterDisplay extends StatelessWidget {
 // _TreeProofWidget (private — also reads CounterScope independently)
 // ---------------------------------------------------------------------------
 
-/// A SEPARATE widget that also subscribes to [CounterScope], proving that
-/// ANY descendant in the tree — no matter how deep — can access the data
-/// without prop drilling.
 class _TreeProofWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    // This widget ALSO subscribes independently. Both this and _CounterDisplay
-    // will rebuild when the counter changes.
     final scope = CounterScope.of(context);
     final count = scope.counter.count;
 
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: AppColors.inheritedStart.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-            color: AppColors.inheritedStart.withValues(alpha: 0.3)),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.device_hub_rounded,
-              color: AppColors.inheritedStart, size: 28),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  '↑ Separate sibling widget — also subscribed!',
-                  style: TextStyle(
-                    color: AppColors.textSecondary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
+    return RebuildVisualizer(
+      label: 'Inherited Sibling',
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: AppColors.inheritedStart.withOpacity(0.08),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+              color: AppColors.inheritedStart.withOpacity(0.3)),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.device_hub_rounded,
+                color: AppColors.inheritedStart, size: 28),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '↑ Separate sibling widget — also subscribed!',
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'It reads the same counter ($count) from '
-                  'CounterScope.of(context) without receiving any props.',
-                  style: const TextStyle(
-                    color: AppColors.textHint,
-                    fontSize: 12,
-                    height: 1.5,
+                  const SizedBox(height: 4),
+                  Text(
+                    'It reads the same counter ($count) from '
+                    'CounterScope.of(context) without receiving any props.',
+                    style: const TextStyle(
+                      color: AppColors.textHint,
+                      fontSize: 12,
+                      height: 1.5,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -164,15 +183,15 @@ class _InheritedInfoBanner extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [
-            AppColors.inheritedStart.withValues(alpha: 0.15),
-            AppColors.inheritedEnd.withValues(alpha: 0.08),
+            AppColors.inheritedStart.withOpacity(0.15),
+            AppColors.inheritedEnd.withOpacity(0.08),
           ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-            color: AppColors.inheritedStart.withValues(alpha: 0.3)),
+            color: AppColors.inheritedStart.withOpacity(0.3)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -192,8 +211,7 @@ class _InheritedInfoBanner extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('InheritedWidget',
-                    style: Theme.of(context).textTheme.titleMedium),
+                Text('InheritedWidget', style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 6),
                 Text(
                   'Data flows DOWN the tree without prop drilling. '

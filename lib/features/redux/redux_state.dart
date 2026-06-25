@@ -2,24 +2,12 @@
 // redux_state.dart
 // -----------------------------------------------------------------------------
 // TECHNIQUE 10 — Redux — App State
-//
-// The Redux Store holds ONE global state object (AppState).
-// AppState is immutable — every mutation returns a new instance via copyWith().
 // =============================================================================
 
 import '../../shared/models/api_state.dart';
+import 'package:flutter/foundation.dart';
 
 /// The single global state object managed by the Redux [Store].
-///
-/// In a real app this would contain slices for every feature:
-///   ```
-///   class AppState {
-///     final CounterState counter;
-///     final AuthState    auth;
-///     final CartState    cart;
-///   }
-///   ```
-/// Here we keep it minimal to focus on the pattern.
 class AppState {
   // --------------------------------------------------------------------------
   // Fields — all final for immutability
@@ -34,6 +22,10 @@ class AppState {
   /// Async state for the Posts API operations.
   final PostsApiState apiState;
 
+  // Time-travel properties
+  final List<int> history;
+  final int currentIndex;
+
   // --------------------------------------------------------------------------
   // Constructor
   // --------------------------------------------------------------------------
@@ -42,6 +34,8 @@ class AppState {
     this.count = 0,
     this.lastAction = 'Initial',
     this.apiState = const PostsApiState(),
+    this.history = const [0],
+    this.currentIndex = 0,
   });
 
   // --------------------------------------------------------------------------
@@ -52,16 +46,20 @@ class AppState {
     int? count,
     String? lastAction,
     PostsApiState? apiState,
+    List<int>? history,
+    int? currentIndex,
   }) {
     return AppState(
       count: count ?? this.count,
       lastAction: lastAction ?? this.lastAction,
       apiState: apiState ?? this.apiState,
+      history: history ?? this.history,
+      currentIndex: currentIndex ?? this.currentIndex,
     );
   }
 
   // --------------------------------------------------------------------------
-  // Equality — ensures distinct() in StoreConnector works correctly
+  // Equality
   // --------------------------------------------------------------------------
 
   @override
@@ -70,14 +68,21 @@ class AppState {
     return other is AppState &&
         other.count == count &&
         other.lastAction == lastAction &&
-        other.apiState == apiState;
+        other.apiState == apiState &&
+        other.currentIndex == currentIndex &&
+        listEquals(other.history, history);
   }
 
   @override
-  int get hashCode => Object.hash(count, lastAction, apiState);
+  int get hashCode => Object.hash(
+        count,
+        lastAction,
+        apiState,
+        currentIndex,
+        Object.hashAll(history),
+      );
 
   @override
   String toString() =>
-      'AppState(count: $count, lastAction: "$lastAction", apiState: $apiState)';
+      'AppState(count: $count, lastAction: "$lastAction", apiState: $apiState, currentIndex: $currentIndex)';
 }
-

@@ -47,12 +47,21 @@ class ApiService {
   // GET — Fetch all posts
   // --------------------------------------------------------------------------
 
-  /// Fetches the first [limit] posts from GET /posts.
+  /// Fetches posts from GET /posts supporting pagination and query search.
   ///
   /// Returns a [List<Post>] on success.
   /// Throws an [ApiException] on non-200 responses or network errors.
-  static Future<List<Post>> getPosts({int limit = 10}) async {
-    final uri = Uri.parse('$_base/posts?_limit=$limit');
+  static Future<List<Post>> getPosts({
+    int page = 1,
+    int limit = 10,
+    String? query,
+  }) async {
+    final queryParams = <String, String>{
+      '_page': '$page',
+      '_limit': '$limit',
+      if (query != null && query.trim().isNotEmpty) 'q': query.trim(),
+    };
+    final uri = Uri.parse('$_base/posts').replace(queryParameters: queryParams);
 
     try {
       final response = await http.get(uri).timeout(_timeout);

@@ -301,7 +301,14 @@ class ApiResponsePanel extends StatelessWidget {
   /// The current async state driving what to render.
   final PostsApiState state;
 
-  const ApiResponsePanel({super.key, required this.state});
+  /// Scroll controller to attach to ListView for infinite scroll pagination
+  final ScrollController? scrollController;
+
+  const ApiResponsePanel({
+    super.key,
+    required this.state,
+    this.scrollController,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -349,6 +356,9 @@ class ApiResponsePanel extends StatelessWidget {
             posts: state.posts,
             operation: state.operation,
             statusCode: state.statusCode,
+            scrollController: scrollController,
+            isLoadingMore: state.isLoadingMore,
+            isFromCache: state.isFromCache,
           );
         }
         // GET /:id / POST / PUT return a single post.
@@ -546,12 +556,18 @@ class _PostList extends StatelessWidget {
   final List<Post> posts;
   final ApiOperation operation;
   final int? statusCode;
+  final ScrollController? scrollController;
+  final bool isLoadingMore;
+  final bool isFromCache;
 
   const _PostList({
     super.key,
     required this.posts,
     required this.operation,
     this.statusCode,
+    this.scrollController,
+    this.isLoadingMore = false,
+    this.isFromCache = false,
   });
 
   @override
@@ -559,6 +575,29 @@ class _PostList extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // ---- Cache alert banner if offline/from cache ----
+        if (isFromCache)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFF8008).withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: const Color(0xFFFF8008).withValues(alpha: 0.4)),
+            ),
+            child: Row(
+              children: const [
+                Icon(Icons.cloud_off_rounded, color: Color(0xFFFF8008), size: 16),
+                SizedBox(width: 8),
+                Text(
+                  'Offline Mode: showing locally cached posts.',
+                  style: TextStyle(color: Color(0xFFFF8008), fontSize: 12, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+          ),
+
         // ---- Header row: operation chip + result count + status code -------
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -582,10 +621,26 @@ class _PostList extends StatelessWidget {
         // ---- Scrollable post list ------------------------------------------
         Expanded(
           child: ListView.separated(
+            controller: scrollController,
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            itemCount: posts.length,
+            itemCount: posts.length + (isLoadingMore ? 1 : 0),
             separatorBuilder: (_, __) => const SizedBox(height: 8),
-            itemBuilder: (context, index) => PostCard(post: posts[index]),
+            itemBuilder: (context, index) {
+              if (index < posts.length) {
+                return PostCard(post: posts[index]);
+              } else {
+                return const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Center(
+                    child: SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+                );
+              }
+            },
           ),
         ),
       ],
@@ -875,6 +930,70 @@ class ApiInfoBanner extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// =============================================================================
+// ApiSearchBar
+// =============================================================================
+
+/// A premium search bar widget that provides a text input field for filtering posts.
+class ApiSearchBar extends StatelessWidget {
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onClear;
+  final String hintText;
+
+  const ApiSearchBar({
+    super.key,
+    required this.controller,
+    required this.onChanged,
+    required this.onClear,
+    this.hintText = 'Search posts by title or content...',
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: TextField(
+        controller: controller,
+        onChanged: onChanged,
+        style: const TextStyle(fontSize: 14, color: Colors.white),
+        decoration: InputDecoration(
+          hintText: hintText,
+          hintStyle: TextStyle(color: colorScheme.onSurface.withValues(alpha: 0.4)),
+          prefixIcon: Icon(Icons.search, size: 20, color: colorScheme.onSurface.withValues(alpha: 0.6)),
+          suffixIcon: controller.text.isNotEmpty
+              ? IconButton(
+                  icon: Icon(Icons.clear, size: 18, color: colorScheme.onSurface.withValues(alpha: 0.6)),
+                  onPressed: () {
+                    controller.clear();
+                    onClear();
+                  },
+                )
+              : null,
+          fillColor: Colors.black26,
+          filled: true,
+          contentPadding: const EdgeInsets.symmetric(vertical: 10),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(color: colorScheme.outline.withValues(alpha: 0.2)),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(color: colorScheme.outline.withValues(alpha: 0.15)),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(color: colorScheme.primary.withValues(alpha: 0.8)),
+          ),
+        ),
       ),
     );
   }

@@ -71,6 +71,21 @@ class PostsApiState {
   /// HTTP status code of the last response (e.g. 200, 201, 404).
   final int? statusCode;
 
+  /// Whether we are currently fetching next page of posts.
+  final bool isLoadingMore;
+
+  /// Whether the data currently showing is loaded from offline local cache.
+  final bool isFromCache;
+
+  /// Current pagination page number.
+  final int currentPage;
+
+  /// Whether all posts have been loaded.
+  final bool hasReachedMax;
+
+  /// Active search text filter.
+  final String searchQuery;
+
   // --------------------------------------------------------------------------
   // Constructor
   // --------------------------------------------------------------------------
@@ -82,6 +97,11 @@ class PostsApiState {
     this.errorMessage,
     this.operation   = ApiOperation.none,
     this.statusCode,
+    this.isLoadingMore = false,
+    this.isFromCache   = false,
+    this.currentPage   = 1,
+    this.hasReachedMax = false,
+    this.searchQuery   = '',
   });
 
   // --------------------------------------------------------------------------
@@ -94,12 +114,16 @@ class PostsApiState {
 
   /// Returns a success state with a list of posts (GET all).
   factory PostsApiState.successList(
-          List<Post> posts, ApiOperation op, int code) =>
+          List<Post> posts, ApiOperation op, int code, {bool isFromCache = false, int page = 1, bool hasReachedMax = false, String query = ''}) =>
       PostsApiState(
         status: ApiStatus.success,
         posts: posts,
         operation: op,
         statusCode: code,
+        isFromCache: isFromCache,
+        currentPage: page,
+        hasReachedMax: hasReachedMax,
+        searchQuery: query,
       );
 
   /// Returns a success state with a single post (GET one / POST / PUT).
@@ -138,6 +162,11 @@ class PostsApiState {
     String? errorMessage,
     ApiOperation? operation,
     int? statusCode,
+    bool? isLoadingMore,
+    bool? isFromCache,
+    int? currentPage,
+    bool? hasReachedMax,
+    String? searchQuery,
   }) {
     return PostsApiState(
       status:       status       ?? this.status,
@@ -146,6 +175,11 @@ class PostsApiState {
       errorMessage: errorMessage ?? this.errorMessage,
       operation:    operation    ?? this.operation,
       statusCode:   statusCode   ?? this.statusCode,
+      isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+      isFromCache:   isFromCache   ?? this.isFromCache,
+      currentPage:   currentPage   ?? this.currentPage,
+      hasReachedMax: hasReachedMax ?? this.hasReachedMax,
+      searchQuery:   searchQuery   ?? this.searchQuery,
     );
   }
 
@@ -181,9 +215,23 @@ class PostsApiState {
           other.errorMessage == errorMessage &&
           other.statusCode == statusCode &&
           other.operation == operation &&
-          other.selectedPost == selectedPost;
+          other.selectedPost == selectedPost &&
+          other.isLoadingMore == isLoadingMore &&
+          other.isFromCache == isFromCache &&
+          other.currentPage == currentPage &&
+          other.hasReachedMax == hasReachedMax &&
+          other.searchQuery == searchQuery;
 
   @override
   int get hashCode => Object.hash(
-      status, errorMessage, statusCode, operation, selectedPost);
+      status,
+      errorMessage,
+      statusCode,
+      operation,
+      selectedPost,
+      isLoadingMore,
+      isFromCache,
+      currentPage,
+      hasReachedMax,
+      searchQuery);
 }

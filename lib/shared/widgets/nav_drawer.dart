@@ -7,6 +7,7 @@
 
 import 'package:flutter/material.dart';
 import '../../core/app_theme.dart';
+import '../services/profiler_settings.dart';
 
 // ---------------------------------------------------------------------------
 // AppRoutes — single source of truth for all named route strings
@@ -44,6 +45,9 @@ class AppRoutes {
   static const String getxApi      = '/getx-api';
   static const String mobxApi      = '/mobx-api';
   static const String reduxApi     = '/redux-api';
+
+  // Global State Inspector Dashboard
+  static const String inspector    = '/inspector';
 }
 
 // ---------------------------------------------------------------------------
@@ -320,6 +324,21 @@ class NavDrawer extends StatelessWidget {
 
                 const Divider(height: 24),
 
+                _buildSectionLabel('DEBUG TOOL'),
+
+                _NavItem(
+                  icon: Icons.terminal_rounded,
+                  label: 'State History Inspector',
+                  subtitle: 'Live debug state history logs',
+                  gradientStart: const Color(0xFFF12711),
+                  gradientEnd: const Color(0xFFF5AF19),
+                  route: AppRoutes.inspector,
+                  isActive: currentRoute == AppRoutes.inspector,
+                  onTap: () => _navigate(context, AppRoutes.inspector),
+                ),
+
+                const Divider(height: 24),
+
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
                   child: Text(
@@ -374,7 +393,7 @@ class _DrawerHeader extends StatelessWidget {
     final topPadding = MediaQuery.of(context).padding.top;
     return Container(
       width: double.infinity,
-      padding: EdgeInsets.fromLTRB(20, topPadding + 20, 20, 20),
+      padding: EdgeInsets.fromLTRB(20, topPadding + 20, 20, 16),
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           colors: [Color(0xFF1A1F35), Color(0xFF0D0F14)],
@@ -385,31 +404,106 @@ class _DrawerHeader extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              gradient: techniqueGradient(
-                AppColors.setStateStart,
-                AppColors.notifierStart,
+          Row(
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  gradient: techniqueGradient(
+                    AppColors.setStateStart,
+                    AppColors.notifierStart,
+                  ),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Icon(Icons.layers_rounded, color: Colors.white, size: 28),
               ),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: const Icon(Icons.layers_rounded, color: Colors.white, size: 28),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: const [
+                    Text(
+                      'State Management',
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      '10 Techniques — Flutter Demo',
+                      style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 14),
-          const Text(
-            'State Management',
-            style: TextStyle(
-              color: AppColors.textPrimary,
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-            ),
+          const SizedBox(height: 20),
+          const Divider(color: Colors.white24, height: 1),
+          const SizedBox(height: 12),
+          ValueListenableBuilder<bool>(
+            valueListenable: ProfilerSettings.instance.highlightRebuilds,
+            builder: (context, highlight, _) {
+              return Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: const [
+                      Icon(Icons.animation, color: AppColors.textSecondary, size: 18),
+                      SizedBox(width: 8),
+                      Text(
+                        'Highlight Rebuilds',
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                  SizedBox(
+                    height: 28,
+                    child: Switch(
+                      value: highlight,
+                      activeThumbColor: const Color(0xFF43E97B),
+                      onChanged: (val) {
+                        ProfilerSettings.instance.highlightRebuilds.value = val;
+                      },
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
-          const SizedBox(height: 4),
-          const Text(
-            '10 Techniques — Flutter Demo',
-            style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+          const SizedBox(height: 8),
+          ValueListenableBuilder<bool>(
+            valueListenable: ProfilerSettings.instance.showBuildCounters,
+            builder: (context, showCounters, _) {
+              return Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: const [
+                      Icon(Icons.looks_one_outlined, color: AppColors.textSecondary, size: 18),
+                      SizedBox(width: 8),
+                      Text(
+                        'Show Build Counters',
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                  SizedBox(
+                    height: 28,
+                    child: Switch(
+                      value: showCounters,
+                      activeThumbColor: const Color(0xFF43E97B),
+                      onChanged: (val) {
+                        ProfilerSettings.instance.showBuildCounters.value = val;
+                      },
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ],
       ),

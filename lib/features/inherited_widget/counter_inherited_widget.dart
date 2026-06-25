@@ -17,27 +17,18 @@
 //
 // Provider, Riverpod, and many other packages are built ON TOP of this
 // primitive. Understanding InheritedWidget = understanding Flutter state.
-//
-// When to use:
-//   • Sharing data across a sub-tree (theme, locale, auth state, etc.).
-//   • When you want zero package dependencies.
-//
-// When to upgrade:
-//   • For large apps, use ChangeNotifier + Provider or Riverpod for
-//     cleaner ergonomics and automatic listening.
 // =============================================================================
 
 import 'package:flutter/material.dart';
 import '../../shared/models/counter_model.dart';
+import '../../shared/repositories/post_repository.dart';
+import '../../shared/services/state_logger.dart';
 
 // ---------------------------------------------------------------------------
 // CounterScopeData  (public interface — avoids private-type-in-public-API lint)
 // ---------------------------------------------------------------------------
 
 /// Public data interface returned by [CounterScope.of].
-///
-/// Exposing a public class (not the private State) satisfies the linter and
-/// is also better API design — callers only see the surface they need.
 class CounterScopeData {
   /// The current counter snapshot (immutable).
   final CounterModel counter;
@@ -51,12 +42,24 @@ class CounterScopeData {
   /// Reset the counter to zero.
   final VoidCallback reset;
 
+  // Time travel history properties
+  final List<int> history;
+  final int currentIndex;
+  final VoidCallback undo;
+  final VoidCallback redo;
+  final ValueChanged<int> scrub;
+
   /// @nodoc — constructed only by [_CounterScopeState].
   const CounterScopeData({
     required this.counter,
     required this.increment,
     required this.decrement,
     required this.reset,
+    required this.history,
+    required this.currentIndex,
+    required this.undo,
+    required this.redo,
+    required this.scrub,
   });
 }
 
@@ -66,9 +69,6 @@ class CounterScopeData {
 
 /// The stateful ancestor that OWNS the mutable [CounterModel] and
 /// exposes mutation methods to its subtree via [CounterScope.of].
-///
-/// Place [CounterScope] above any widget that needs access to the counter.
-/// Descendants call [CounterScope.of(context)] to subscribe.
 class CounterScope extends StatefulWidget {
   /// The subtree that will have access to the counter state.
   final Widget child;
@@ -81,11 +81,6 @@ class CounterScope extends StatefulWidget {
 
   /// Finds the nearest [CounterScope] in the widget tree and returns its
   /// [CounterScopeData] so descendants can read state and trigger mutations.
-  ///
-  /// By calling [dependOnInheritedWidgetOfExactType], the calling widget
-  /// automatically registers to rebuild when the data changes.
-  ///
-  /// Throws an assertion error if no [CounterScope] is found above in the tree.
   static CounterScopeData of(BuildContext context) {
     final inherited =
         context.dependOnInheritedWidgetOfExactType<_CounterInherited>();
@@ -115,29 +110,105 @@ class _CounterScopeState extends State<CounterScope> {
   /// The single source of truth for the counter inside this scope.
   CounterModel _counter = const CounterModel(label: 'InheritedWidget counter');
 
+  /// History stack for time travel
+  List<int> _history = [0];
+  int _currentIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadState();
+  }
+
+  Future<void> _loadState() async {
+    final val = await PostRepository.instance.loadCounter('inherited_widget');
+    setState(() {
+      _counter = _counter.copyWith(count: val);
+      _history = [val];
+      _currentIndex = 0;
+    });
+  }
+
+  void _updateHistory(int newValue) {
+    _history = _history.sublist(0, _currentIndex + 1);
+    _history.add(newValue);
+    if (_history.length > 20) {
+      _history.removeAt(0);
+    }
+    _currentIndex = _history.length - 1;
+    PostRepository.instance.saveCounter('inherited_widget', newValue);
+  }
+
   // --------------------------------------------------------------------------
   // Mutation Methods
   // --------------------------------------------------------------------------
 
   /// Increments the counter and notifies all listening descendants.
   void _increment() {
+    StateLogger.instance.log('InheritedWidget', LogType.action, 'Increment counter');
     setState(() {
       _counter = _counter.increment();
+      _updateHistory(_counter.count);
     });
+    StateLogger.instance.log('InheritedWidget', LogType.stateChange, 'Value: ${_counter.count}');
   }
 
   /// Decrements the counter and notifies all listening descendants.
   void _decrement() {
+    StateLogger.instance.log('InheritedWidget', LogType.action, 'Decrement counter');
     setState(() {
       _counter = _counter.decrement();
+      _updateHistory(_counter.count);
     });
+    StateLogger.instance.log('InheritedWidget', LogType.stateChange, 'Value: ${_counter.count}');
   }
 
   /// Resets the counter to zero and notifies all listening descendants.
   void _reset() {
+    StateLogger.instance.log('InheritedWidget', LogType.action, 'Reset counter');
     setState(() {
       _counter = _counter.reset();
+      _updateHistory(_counter.count);
     });
+    StateLogger.instance.log('InheritedWidget', LogType.stateChange, 'Value: ${_counter.count}');
+  }
+
+  // --------------------------------------------------------------------------
+  // Time Travel Methods
+  // --------------------------------------------------------------------------
+
+  void _undo() {
+    if (_currentIndex > 0) {
+      StateLogger.instance.log('InheritedWidget', LogType.action, 'Undo state');
+      setState(() {
+        _currentIndex--;
+        _counter = _counter.copyWith(count: _history[_currentIndex]);
+        PostRepository.instance.saveCounter('inherited_widget', _counter.count);
+      });
+      StateLogger.instance.log('InheritedWidget', LogType.stateChange, 'Value: ${_counter.count}');
+    }
+  }
+
+  void _redo() {
+    if (_currentIndex < _history.length - 1) {
+      StateLogger.instance.log('InheritedWidget', LogType.action, 'Redo state');
+      setState(() {
+        _currentIndex++;
+        _counter = _counter.copyWith(count: _history[_currentIndex]);
+        PostRepository.instance.saveCounter('inherited_widget', _counter.count);
+      });
+      StateLogger.instance.log('InheritedWidget', LogType.stateChange, 'Value: ${_counter.count}');
+    }
+  }
+
+  void _scrub(int index) {
+    StateLogger.instance.log('InheritedWidget', LogType.action, 'Scrub to history index $index');
+    setState(() {
+      _currentIndex = index;
+      _counter = _counter.copyWith(count: _history[_currentIndex]);
+      PostRepository.instance.saveCounter('inherited_widget', _counter.count);
+    });
+    StateLogger.instance.log('InheritedWidget', LogType.stateChange, 'Value: ${_counter.count}');
   }
 
   // --------------------------------------------------------------------------
@@ -152,6 +223,11 @@ class _CounterScopeState extends State<CounterScope> {
       increment: _increment,
       decrement: _decrement,
       reset: _reset,
+      history: _history,
+      currentIndex: _currentIndex,
+      undo: _undo,
+      redo: _redo,
+      scrub: _scrub,
     );
 
     // Wrap children in the InheritedWidget so they can access the data.
@@ -166,11 +242,6 @@ class _CounterScopeState extends State<CounterScope> {
 // _CounterInherited  (private InheritedWidget — the actual carrier)
 // ---------------------------------------------------------------------------
 
-/// The [InheritedWidget] that travels down the tree and carries a
-/// [CounterScopeData] snapshot for descendants to consume.
-///
-/// This class is intentionally private — consumers interact through
-/// [CounterScope.of(context)], not directly with this class.
 class _CounterInherited extends InheritedWidget {
   /// The public data snapshot passed to all listening descendants.
   final CounterScopeData data;
@@ -180,18 +251,10 @@ class _CounterInherited extends InheritedWidget {
     required super.child,
   });
 
-  // --------------------------------------------------------------------------
-  // updateShouldNotify — performance-critical method
-  // --------------------------------------------------------------------------
-
-  /// Flutter calls this after the parent rebuilds with a new [_CounterInherited].
-  /// Return `true` to rebuild listening descendants; `false` to skip them.
-  ///
-  /// We rebuild whenever the counter value actually changed, not on every
-  /// parent rebuild — avoiding unnecessary work.
   @override
   bool updateShouldNotify(_CounterInherited oldWidget) {
-    // Compare the immutable CounterModel snapshot for value equality.
-    return data.counter != oldWidget.data.counter;
+    return data.counter != oldWidget.data.counter ||
+        data.currentIndex != oldWidget.data.currentIndex ||
+        data.history != oldWidget.data.history;
   }
 }

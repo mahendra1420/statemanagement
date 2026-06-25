@@ -2,16 +2,6 @@
 // mobx_page.dart
 // -----------------------------------------------------------------------------
 // TECHNIQUE 9 — MobX — UI Layer
-//
-// MobX UI uses the [Observer] widget from flutter_mobx.
-// Observer automatically tracks which @observable fields are read inside
-// its builder closure, and rebuilds ONLY when those specific observables change.
-//
-// This is "transparent reactivity" — you don't register subscriptions manually.
-// MobX does it automatically by intercepting reads at runtime.
-//
-// NOTE: Run `dart run build_runner build` to generate counter_store.g.dart
-//       before compiling this file.
 // =============================================================================
 
 import 'package:flutter/material.dart';
@@ -19,6 +9,8 @@ import 'package:flutter_mobx/flutter_mobx.dart';
 import '../../core/app_theme.dart';
 import '../../shared/widgets/technique_card.dart';
 import '../../shared/widgets/nav_drawer.dart';
+import '../../shared/widgets/rebuild_visualizer.dart';
+import '../../shared/widgets/time_travel_console.dart';
 import 'counter_store.dart';
 
 // ---------------------------------------------------------------------------
@@ -43,15 +35,13 @@ class _MobxPageState extends State<MobxPage> {
   // --------------------------------------------------------------------------
 
   /// The MobX store. Created once, lives for the page's lifetime.
-  ///
-  /// MobX stores are plain Dart objects — no special lifecycle management.
-  /// They don't need dispose() unless they hold streams or reactions.
   late final CounterStore _store;
 
   @override
   void initState() {
     super.initState();
     _store = CounterStore();
+    _store.loadState(); // Hydrate state
   }
 
   // --------------------------------------------------------------------------
@@ -63,36 +53,57 @@ class _MobxPageState extends State<MobxPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('MobX')),
       drawer: const NavDrawer(currentRoute: '/mobx'),
-      body: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _MobxInfoBanner(),
+      body: Column(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _InfoBannerWrapper(),
 
-            // Observer auto-tracks @observable reads inside the builder.
-            // When count or any read observable changes, ONLY this Observer rebuilds.
-            Observer(
-              builder: (_) => TechniqueCard(
-                count: _store.count,        // MobX tracks this read
-                gradientStart: AppColors.mobxStart,
-                gradientEnd: AppColors.mobxEnd,
-                techniqueName: 'MobX',
-                description:
-                    'Observer auto-tracks @observable reads.\n'
-                    'Transparent reactivity — no manual subscriptions.',
-                onIncrement: _store.increment,
-                onDecrement: _store.decrement,
-                onReset: _store.reset,
+                  // Observer auto-tracks @observable reads inside the builder.
+                  Observer(
+                    builder: (_) => RebuildVisualizer(
+                      label: 'MobX Card',
+                      child: TechniqueCard(
+                        count: _store.count,
+                        gradientStart: AppColors.mobxStart,
+                        gradientEnd: AppColors.mobxEnd,
+                        techniqueName: 'MobX',
+                        description:
+                            'Observer auto-tracks @observable reads.\n'
+                            'Transparent reactivity — no manual subscriptions.',
+                        onIncrement: _store.increment,
+                        onDecrement: _store.decrement,
+                        onReset: _store.reset,
+                      ),
+                    ),
+                  ),
+
+                  // Separate Observer for derived @computed state
+                  _ComputedPanel(store: _store),
+
+                  _MobxCodePanel(),
+                  const SizedBox(height: 24),
+                ],
               ),
             ),
-
-            // Separate Observer for derived @computed state
-            _ComputedPanel(store: _store),
-
-            _MobxCodePanel(),
-            const SizedBox(height: 24),
-          ],
-        ),
+          ),
+          Observer(
+            builder: (_) => TimeTravelConsole(
+              history: _store.history,
+              currentIndex: _store.currentIndex,
+              canUndo: _store.currentIndex > 0,
+              canRedo: _store.currentIndex < _store.history.length - 1,
+              onUndo: _store.undo,
+              onRedo: _store.redo,
+              onIndexChanged: _store.scrub,
+              gradientStart: AppColors.mobxStart,
+              gradientEnd: AppColors.mobxEnd,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -102,8 +113,6 @@ class _MobxPageState extends State<MobxPage> {
 // _ComputedPanel (private)
 // ---------------------------------------------------------------------------
 
-/// Demonstrates @computed values — derived reactive state.
-/// This Observer only rebuilds when [lastAction] or [isZero] changes.
 class _ComputedPanel extends StatelessWidget {
   final CounterStore store;
 
@@ -113,40 +122,42 @@ class _ComputedPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Observer(
       builder: (_) {
-        return Container(
-          margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: AppColors.mobxStart.withValues(alpha: 0.08),
-            borderRadius: BorderRadius.circular(14),
-            border:
-                Border.all(color: AppColors.mobxStart.withValues(alpha: 0.3)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(children: [
-                Icon(Icons.calculate_rounded,
-                    color: AppColors.mobxStart, size: 20),
-                const SizedBox(width: 8),
-                Text('@computed & @observable',
-                    style: TextStyle(
-                        color: AppColors.mobxStart,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13)),
-              ]),
-              const SizedBox(height: 10),
-              Text(
-                // Reads @observable lastAction and @computed isZero
-                'Last action: "${store.lastAction}"\n'
-                'Is zero (@computed): ${store.isZero}\n'
-                'Is positive (@computed): ${store.isPositive}',
-                style: const TextStyle(
-                    color: AppColors.textSecondary,
-                    fontSize: 13,
-                    height: 1.7),
-              ),
-            ],
+        return RebuildVisualizer(
+          label: 'MobX Computed',
+          child: Container(
+            margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: AppColors.mobxStart.withOpacity(0.08),
+              borderRadius: BorderRadius.circular(14),
+              border:
+                  Border.all(color: AppColors.mobxStart.withOpacity(0.3)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  Icon(Icons.calculate_rounded,
+                      color: AppColors.mobxStart, size: 20),
+                  const SizedBox(width: 8),
+                  Text('@computed & @observable',
+                      style: TextStyle(
+                          color: AppColors.mobxStart,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13)),
+                ]),
+                const SizedBox(height: 10),
+                Text(
+                  'Last action: "${store.lastAction}"\n'
+                  'Is zero (@computed): ${store.isZero}\n'
+                  'Is positive (@computed): ${store.isPositive}',
+                  style: const TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 13,
+                      height: 1.7),
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -155,10 +166,10 @@ class _ComputedPanel extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// _MobxInfoBanner (private)
+// _InfoBannerWrapper (private)
 // ---------------------------------------------------------------------------
 
-class _MobxInfoBanner extends StatelessWidget {
+class _InfoBannerWrapper extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -167,15 +178,15 @@ class _MobxInfoBanner extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [
-            AppColors.mobxStart.withValues(alpha: 0.15),
-            AppColors.mobxEnd.withValues(alpha: 0.08),
+            AppColors.mobxStart.withOpacity(0.15),
+            AppColors.mobxEnd.withOpacity(0.08),
           ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(20),
         border:
-            Border.all(color: AppColors.mobxStart.withValues(alpha: 0.3)),
+            Border.all(color: AppColors.mobxStart.withOpacity(0.3)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,

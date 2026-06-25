@@ -16,7 +16,14 @@ import '../../shared/models/api_state.dart';
 AppState reduxApiReducer(AppState state, dynamic action) {
   if (action is ApiRequestAction) {
     return state.copyWith(
-      apiState: PostsApiState.loading(action.operation),
+      apiState: state.apiState.copyWith(
+        status: ApiStatus.loading,
+        operation: action.operation,
+        searchQuery: action.query,
+        posts: [], // Reset posts list on new search query
+        currentPage: 1,
+        hasReachedMax: false,
+      ),
     );
   }
 
@@ -26,6 +33,38 @@ AppState reduxApiReducer(AppState state, dynamic action) {
         action.posts,
         ApiOperation.get,
         action.statusCode,
+        isFromCache: action.isFromCache,
+        page: action.page,
+        hasReachedMax: action.hasReachedMax,
+        query: action.query,
+      ),
+    );
+  }
+
+  if (action is ApiLoadMoreRequestAction) {
+    return state.copyWith(
+      apiState: state.apiState.copyWith(
+        isLoadingMore: true,
+      ),
+    );
+  }
+
+  if (action is ApiLoadMoreSuccessAction) {
+    return state.copyWith(
+      apiState: state.apiState.copyWith(
+        posts: [...state.apiState.posts, ...action.posts],
+        currentPage: action.page,
+        isLoadingMore: false,
+        hasReachedMax: action.posts.length < 10,
+        isFromCache: action.isFromCache,
+      ),
+    );
+  }
+
+  if (action is ApiLoadMoreFailureAction) {
+    return state.copyWith(
+      apiState: state.apiState.copyWith(
+        isLoadingMore: false,
       ),
     );
   }

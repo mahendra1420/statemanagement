@@ -5,23 +5,19 @@
 //
 // How this page wires up:
 //   1. [_ChangeNotifierPageState] creates a [CounterNotifier] instance.
-//   2. The notifier is passed DOWN to child widgets (keeping this simple;
-//      in a real app you'd combine with InheritedWidget or a DI package).
+//   2. The notifier is passed DOWN to child widgets.
 //   3. [ListenableBuilder] wraps only the parts of the UI that need to
 //      rebuild, giving SURGICAL rebuilds — not the entire page.
 //   4. The widget calls notifier.dispose() in its dispose() override so
 //      ChangeNotifier's listener list is properly cleaned up.
-//
-// Key advantage over setState:
-//   • Business logic (CounterNotifier) is SEPARATE from UI code.
-//   • Easy to unit-test CounterNotifier without a widget tree.
-//   • Fine-grained rebuilds: wrap only what changes in ListenableBuilder.
 // =============================================================================
 
 import 'package:flutter/material.dart';
 import '../../core/app_theme.dart';
 import '../../shared/widgets/technique_card.dart';
 import '../../shared/widgets/nav_drawer.dart';
+import '../../shared/widgets/rebuild_visualizer.dart';
+import '../../shared/widgets/time_travel_console.dart';
 import 'counter_notifier.dart';
 
 // ---------------------------------------------------------------------------
@@ -29,10 +25,6 @@ import 'counter_notifier.dart';
 // ---------------------------------------------------------------------------
 
 /// Demonstrates [ChangeNotifier] + [ListenableBuilder] for reactive state.
-///
-/// Uses [StatefulWidget] only to manage the lifecycle of [CounterNotifier]
-/// (create in initState, dispose in dispose). The actual business logic
-/// lives entirely inside [CounterNotifier].
 class ChangeNotifierPage extends StatefulWidget {
   const ChangeNotifierPage({super.key});
 
@@ -50,10 +42,6 @@ class _ChangeNotifierPageState extends State<ChangeNotifierPage> {
   // --------------------------------------------------------------------------
 
   /// The reactive state model. Created once, disposed with the widget.
-  ///
-  /// Using `late final` ensures:
-  ///   • It is initialized lazily on first access (but we init in initState).
-  ///   • It cannot be reassigned (immutable reference, mutable contents).
   late final CounterNotifier _notifier;
 
   @override
@@ -61,6 +49,7 @@ class _ChangeNotifierPageState extends State<ChangeNotifierPage> {
     super.initState();
     // Create the notifier when the widget enters the tree.
     _notifier = CounterNotifier();
+    _notifier.loadState(); // Load persisted counter value
   }
 
   @override
@@ -79,25 +68,47 @@ class _ChangeNotifierPageState extends State<ChangeNotifierPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('ChangeNotifier')),
       drawer: const NavDrawer(currentRoute: '/change-notifier'),
-      body: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // -- Info banner -------------------------------------------------
-            _ChangeNotifierInfoBanner(),
+      body: Column(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // -- Info banner -------------------------------------------------
+                  _ChangeNotifierInfoBanner(),
 
-            // -- Live counter (uses ListenableBuilder inside) ----------------
-            _NotifierCounterDisplay(notifier: _notifier),
+                  // -- Live counter (uses ListenableBuilder inside) ----------------
+                  _NotifierCounterDisplay(notifier: _notifier),
 
-            // -- Listener count panel ----------------------------------------
-            _ListenerInfoPanel(notifier: _notifier),
+                  // -- Listener count panel ----------------------------------------
+                  _ListenerInfoPanel(notifier: _notifier),
 
-            // -- Code panel --------------------------------------------------
-            _ChangeNotifierCodePanel(),
+                  // -- Code panel --------------------------------------------------
+                  _ChangeNotifierCodePanel(),
 
-            const SizedBox(height: 24),
-          ],
-        ),
+                  const SizedBox(height: 24),
+                ],
+              ),
+            ),
+          ),
+          ListenableBuilder(
+            listenable: _notifier,
+            builder: (context, _) {
+              return TimeTravelConsole(
+                history: _notifier.history,
+                currentIndex: _notifier.currentIndex,
+                canUndo: _notifier.currentIndex > 0,
+                canRedo: _notifier.currentIndex < _notifier.history.length - 1,
+                onUndo: _notifier.undo,
+                onRedo: _notifier.redo,
+                onIndexChanged: _notifier.scrub,
+                gradientStart: AppColors.notifierStart,
+                gradientEnd: AppColors.notifierEnd,
+              );
+            },
+          ),
+        ],
       ),
     );
   }
@@ -107,8 +118,6 @@ class _ChangeNotifierPageState extends State<ChangeNotifierPage> {
 // _NotifierCounterDisplay (private)
 // ---------------------------------------------------------------------------
 
-/// Wraps only the [TechniqueCard] in a [ListenableBuilder] so ONLY this
-/// widget rebuilds on notifier changes — not the parent scaffold.
 class _NotifierCounterDisplay extends StatelessWidget {
   final CounterNotifier notifier;
 
@@ -116,24 +125,23 @@ class _NotifierCounterDisplay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // ListenableBuilder is Flutter's native way to listen to ChangeNotifier.
-    // The `child` parameter accepts widgets that DON'T need rebuilding —
-    // Flutter reuses them without recreating, for better performance.
     return ListenableBuilder(
-      listenable: notifier, // Subscribe to notifier changes
+      listenable: notifier,
       builder: (context, child) {
-        // This builder runs EVERY time notifier.notifyListeners() is called.
-        return TechniqueCard(
-          count: notifier.counter.count,
-          gradientStart: AppColors.notifierStart,
-          gradientEnd: AppColors.notifierEnd,
-          techniqueName: 'ChangeNotifier',
-          description:
-              'Business logic lives in CounterNotifier (separate class).\n'
-              'ListenableBuilder surgically rebuilds only this card.',
-          onIncrement: notifier.increment,
-          onDecrement: notifier.decrement,
-          onReset: notifier.reset,
+        return RebuildVisualizer(
+          label: 'ChangeNotifier Card',
+          child: TechniqueCard(
+            count: notifier.counter.count,
+            gradientStart: AppColors.notifierStart,
+            gradientEnd: AppColors.notifierEnd,
+            techniqueName: 'ChangeNotifier',
+            description:
+                'Business logic lives in CounterNotifier (separate class).\n'
+                'ListenableBuilder surgically rebuilds only this card.',
+            onIncrement: notifier.increment,
+            onDecrement: notifier.decrement,
+            onReset: notifier.reset,
+          ),
         );
       },
     );
@@ -144,8 +152,6 @@ class _NotifierCounterDisplay extends StatelessWidget {
 // _ListenerInfoPanel (private)
 // ---------------------------------------------------------------------------
 
-/// Shows a live "listener count" label — a small proof that the notifier
-/// has active listeners while widgets are mounted.
 class _ListenerInfoPanel extends StatelessWidget {
   final CounterNotifier notifier;
 
@@ -160,10 +166,10 @@ class _ListenerInfoPanel extends StatelessWidget {
           margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           decoration: BoxDecoration(
-            color: AppColors.notifierStart.withValues(alpha: 0.08),
+            color: AppColors.notifierStart.withOpacity(0.08),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-                color: AppColors.notifierStart.withValues(alpha: 0.3)),
+                color: AppColors.notifierStart.withOpacity(0.3)),
           ),
           child: Row(
             children: [
@@ -203,15 +209,15 @@ class _ChangeNotifierInfoBanner extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [
-            AppColors.notifierStart.withValues(alpha: 0.15),
-            AppColors.notifierEnd.withValues(alpha: 0.08),
+            AppColors.notifierStart.withOpacity(0.15),
+            AppColors.notifierEnd.withOpacity(0.08),
           ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(20),
         border:
-            Border.all(color: AppColors.notifierStart.withValues(alpha: 0.3)),
+            Border.all(color: AppColors.notifierStart.withOpacity(0.3)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,

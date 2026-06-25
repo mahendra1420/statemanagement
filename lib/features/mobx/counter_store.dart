@@ -2,98 +2,136 @@
 // counter_store.dart
 // -----------------------------------------------------------------------------
 // TECHNIQUE 9 — MobX (package:mobx + flutter_mobx)
-//
-// MobX is a transparent reactive programming library inspired by React's MobX.
-// Core concepts:
-//
-//   @observable   — reactive state; tracked automatically when read inside reactions
-//   @action       — wraps mutation methods; batches notifications
-//   @computed     — derived values that auto-recompute when observables change
-//   Observer      — Flutter widget that rebuilds when observables inside it change
-//
-// Normally MobX uses code generation (mobx_codegen + build_runner) to
-// reduce boilerplate. The generated file (*.g.dart) implements the reactive
-// plumbing. Run: dart run build_runner build --delete-conflicting-outputs
-//
-// This file uses the MANUAL (non-generated) API via Observable<T> and
-// Action to demonstrate the concepts without requiring a build step.
-// In real projects, always use annotations + code gen for cleaner code.
 // =============================================================================
 
 import 'package:mobx/mobx.dart';
+import '../../shared/repositories/post_repository.dart';
+import '../../shared/services/state_logger.dart';
 
-// The generated part file (created by mobx_codegen).
-// Run: dart run build_runner build --delete-conflicting-outputs
 part 'counter_store.g.dart';
 
-// ---------------------------------------------------------------------------
-// CounterStore
-// ---------------------------------------------------------------------------
-
-/// MobX store for the counter feature.
-///
-/// Uses the `Store` mixin (injected by code generation via the `_CounterStore`
-/// abstract base). In the annotated style:
-///   • @observable fields become tracked reactive values.
-///   • @action methods batch mutations into a single notification.
-///   • @computed getters auto-recompute when dependencies change.
-///
-/// The generated `_CounterStore` mixin (in counter_store.g.dart) provides
-/// the reactive infrastructure. Our class mixes it in via `with _$CounterStore`.
+// ignore_for_file: library_private_types_in_public_api
 class CounterStore = _CounterStore with _$CounterStore;
 
-// ignore_for_file: library_private_types_in_public_api
 abstract class _CounterStore with Store {
   // --------------------------------------------------------------------------
   // @observable — reactive state fields
   // --------------------------------------------------------------------------
 
-  /// The current count. MobX tracks reads of this field inside reactions/Observer.
   @observable
   int count = 0;
 
-  /// Label tracking the last mutation for display purposes.
   @observable
   String lastAction = 'Initial';
+
+  @observable
+  List<int> history = [0];
+
+  @observable
+  int currentIndex = 0;
 
   // --------------------------------------------------------------------------
   // @computed — derived reactive values (cached, auto-updated)
   // --------------------------------------------------------------------------
 
-  /// True when count is zero. Recomputes only when [count] changes.
   @computed
   bool get isZero => count == 0;
 
-  /// True when count is positive.
   @computed
   bool get isPositive => count > 0;
+
+  // --------------------------------------------------------------------------
+  // Hydration
+  // --------------------------------------------------------------------------
+
+  @action
+  Future<void> loadState() async {
+    final val = await PostRepository.instance.loadCounter('mobx');
+    count = val;
+    history = [val];
+    currentIndex = 0;
+  }
+
+  void _updateHistory(int newValue) {
+    history = history.sublist(0, currentIndex + 1);
+    history.add(newValue);
+    if (history.length > 20) {
+      history.removeAt(0);
+    }
+    currentIndex = history.length - 1;
+    PostRepository.instance.saveCounter('mobx', newValue);
+  }
 
   // --------------------------------------------------------------------------
   // @action — mutation methods (batch notifications)
   // --------------------------------------------------------------------------
 
   /// Increments the counter.
-  ///
-  /// @action ensures that if you mutate multiple @observable fields,
-  /// MobX batches the notifications and only triggers ONE reaction cycle.
   @action
   void increment({int step = 1}) {
+    StateLogger.instance.log('MobX', LogType.action, 'Increment counter');
     count += step;
     lastAction = 'Incremented by $step';
+    _updateHistory(count);
+    StateLogger.instance.log('MobX', LogType.stateChange, 'Value: $count');
   }
 
   /// Decrements the counter.
   @action
   void decrement({int step = 1}) {
+    StateLogger.instance.log('MobX', LogType.action, 'Decrement counter');
     count -= step;
     lastAction = 'Decremented by $step';
+    _updateHistory(count);
+    StateLogger.instance.log('MobX', LogType.stateChange, 'Value: $count');
   }
 
   /// Resets the counter to zero.
   @action
   void reset() {
     if (count == 0) return;
+    StateLogger.instance.log('MobX', LogType.action, 'Reset counter');
     count = 0;
     lastAction = 'Reset';
+    _updateHistory(0);
+    StateLogger.instance.log('MobX', LogType.stateChange, 'Value: $count');
+  }
+
+  // --------------------------------------------------------------------------
+  // Time Travel
+  // --------------------------------------------------------------------------
+
+  @action
+  void undo() {
+    if (currentIndex > 0) {
+      StateLogger.instance.log('MobX', LogType.action, 'Undo state');
+      currentIndex--;
+      count = history[currentIndex];
+      lastAction = 'Undo to $count';
+      PostRepository.instance.saveCounter('mobx', count);
+      StateLogger.instance.log('MobX', LogType.stateChange, 'Value: $count');
+    }
+  }
+
+  @action
+  void redo() {
+    if (currentIndex < history.length - 1) {
+      StateLogger.instance.log('MobX', LogType.action, 'Redo state');
+      currentIndex++;
+      count = history[currentIndex];
+      lastAction = 'Redo to $count';
+      PostRepository.instance.saveCounter('mobx', count);
+      StateLogger.instance.log('MobX', LogType.stateChange, 'Value: $count');
+    }
+  }
+
+  @action
+  void scrub(int index) {
+    StateLogger.instance.log('MobX', LogType.action, 'Scrub to history index $index');
+    currentIndex = index;
+    count = history[currentIndex];
+    lastAction = 'Scrubbed to $count';
+    PostRepository.instance.saveCounter('mobx', count);
+    StateLogger.instance.log('MobX', LogType.stateChange, 'Value: $count');
   }
 }

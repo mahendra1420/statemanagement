@@ -2,63 +2,63 @@
 // counter_getx_controller.dart
 // -----------------------------------------------------------------------------
 // TECHNIQUE 8 — GetX (package:get)
-//
-// GetX is an all-in-one Flutter package combining:
-//   • State management   — GetxController + Obx/GetBuilder
-//   • Route management   — Get.to(), Get.back(), Get.named()
-//   • Dependency injection — Get.put(), Get.find(), Get.lazyPut()
-//
-// State management approaches in GetX:
-//   1. Reactive (Rx) — uses Rx<T> observables + Obx() widget.
-//      State changes are detected automatically via == comparison.
-//      Workers (ever, once, interval, debounce) can react to changes.
-//
-//   2. Simple (GetBuilder) — like setState but smarter.
-//      Calls update() manually, rebuilds only tagged GetBuilder widgets.
-//
-// This demo uses the REACTIVE approach (most common).
-//
-// How it works:
-//   1. Extend [GetxController].
-//   2. Declare fields as Rx<T>: var count = 0.obs (or RxInt(0)).
-//   3. Read .value to get/set; GetX tracks reads automatically.
-//   4. Wrap UI in Obx(() => Text('${count.value}')) — auto-rebuild.
-//   5. Inject via Get.put(MyController()) and find via Get.find().
 // =============================================================================
 
 import 'package:get/get.dart';
 import '../../shared/models/counter_model.dart';
+import '../../shared/repositories/post_repository.dart';
+import '../../shared/services/state_logger.dart';
 
 // ---------------------------------------------------------------------------
 // CounterGetxController
 // ---------------------------------------------------------------------------
 
 /// GetX reactive controller for the counter.
-///
-/// [GetxController] provides lifecycle hooks:
-///   • onInit()   — called when first Get.put / Get.find
-///   • onReady()  — called after the first frame
-///   • onClose()  — called when disposed (analogous to dispose())
 class CounterGetxController extends GetxController {
   // --------------------------------------------------------------------------
   // Reactive State  (Rx<T> observables)
   // --------------------------------------------------------------------------
 
   /// The counter model, wrapped in an observable using .obs extension.
-  ///
-  /// `.obs` creates an `Rx<CounterModel>` — GetX tracks reads of this
-  /// observable and automatically notifies [Obx] widgets when it changes.
-  ///
-  /// Alternative: `Rx<CounterModel>(const CounterModel())` is equivalent.
   final counter = Rx<CounterModel>(const CounterModel(label: 'GetX counter'));
+
+  /// State history stack for time travel scrubbing.
+  final history = <int>[0].obs;
+  final currentIndex = 0.obs;
 
   // --------------------------------------------------------------------------
   // Derived Observables
   // --------------------------------------------------------------------------
 
   /// The raw integer count, derived reactively.
-  /// Any Obx that reads this auto-rebuilds when counter changes.
   int get count => counter.value.count;
+
+  // --------------------------------------------------------------------------
+  // Hydration
+  // --------------------------------------------------------------------------
+
+  @override
+  void onInit() {
+    super.onInit();
+    _loadState();
+  }
+
+  Future<void> _loadState() async {
+    final val = await PostRepository.instance.loadCounter('getx');
+    counter.value = counter.value.copyWith(count: val);
+    history.value = [val];
+    currentIndex.value = 0;
+  }
+
+  void _updateHistory(int newValue) {
+    history.value = history.sublist(0, currentIndex.value + 1);
+    history.add(newValue);
+    if (history.length > 20) {
+      history.removeAt(0);
+    }
+    currentIndex.value = history.length - 1;
+    PostRepository.instance.saveCounter('getx', newValue);
+  }
 
   // --------------------------------------------------------------------------
   // Mutations — update the Rx value to trigger Obx rebuilds
@@ -66,33 +66,63 @@ class CounterGetxController extends GetxController {
 
   /// Increments the counter. Assigning .value notifies all Obx listeners.
   void increment({int step = 1}) {
-    // Updating .value triggers GetX's reactive system.
+    StateLogger.instance.log('GetX', LogType.action, 'Increment counter');
     counter.value = counter.value.increment(step: step);
+    _updateHistory(counter.value.count);
+    StateLogger.instance.log('GetX', LogType.stateChange, 'Value: ${counter.value.count}');
   }
 
   /// Decrements the counter.
   void decrement({int step = 1}) {
+    StateLogger.instance.log('GetX', LogType.action, 'Decrement counter');
     counter.value = counter.value.decrement(step: step);
+    _updateHistory(counter.value.count);
+    StateLogger.instance.log('GetX', LogType.stateChange, 'Value: ${counter.value.count}');
   }
 
   /// Resets the counter.
   void reset() {
     if (counter.value.isZero) return;
+    StateLogger.instance.log('GetX', LogType.action, 'Reset counter');
     counter.value = counter.value.reset();
+    _updateHistory(counter.value.count);
+    StateLogger.instance.log('GetX', LogType.stateChange, 'Value: ${counter.value.count}');
   }
 
   // --------------------------------------------------------------------------
-  // GetX Lifecycle hooks
+  // Time Travel
   // --------------------------------------------------------------------------
 
-  // onInit() — override this to set up GetX Workers, e.g.:
-  //   ever(counter, (_) => print('Counter changed!'));
-  //   debounce(counter, (_) => save(), time: const Duration(seconds: 1));
-  // We leave it un-overridden here since we have no setup to do.
-
-  @override
-  void onClose() {
-    // Clean up resources here (streams, timers, etc.)
-    super.onClose();
+  void undo() {
+    if (currentIndex.value > 0) {
+      StateLogger.instance.log('GetX', LogType.action, 'Undo state');
+      currentIndex.value--;
+      final nextCount = history[currentIndex.value];
+      counter.value = counter.value.copyWith(count: nextCount);
+      PostRepository.instance.saveCounter('getx', nextCount);
+      StateLogger.instance.log('GetX', LogType.stateChange, 'Value: $nextCount');
+    }
   }
+
+  void redo() {
+    if (currentIndex.value < history.length - 1) {
+      StateLogger.instance.log('GetX', LogType.action, 'Redo state');
+      currentIndex.value++;
+      final nextCount = history[currentIndex.value];
+      counter.value = counter.value.copyWith(count: nextCount);
+      PostRepository.instance.saveCounter('getx', nextCount);
+      StateLogger.instance.log('GetX', LogType.stateChange, 'Value: $nextCount');
+    }
+  }
+
+  void scrub(int index) {
+    StateLogger.instance.log('GetX', LogType.action, 'Scrub to history index $index');
+    currentIndex.value = index;
+    final nextCount = history[currentIndex.value];
+    counter.value = counter.value.copyWith(count: nextCount);
+    PostRepository.instance.saveCounter('getx', nextCount);
+    StateLogger.instance.log('GetX', LogType.stateChange, 'Value: $nextCount');
+  }
+
+
 }

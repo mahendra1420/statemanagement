@@ -32,6 +32,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_redux/flutter_redux.dart';
 import 'package:redux/redux.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 // -- Core --
 import 'core/app_theme.dart';
@@ -66,6 +67,14 @@ import 'features/getx/getx_api_page.dart';
 import 'features/mobx/mobx_api_page.dart';
 import 'features/redux/redux_api_page.dart';
 
+// -- Global Observers / Middleware --
+import 'features/bloc/bloc_observer.dart';
+import 'features/riverpod/riverpod_observer.dart';
+import 'features/redux/redux_middleware.dart';
+
+// -- Debug Inspector --
+import 'features/inspector/state_inspector_page.dart';
+
 // -- Shared (route constants) --
 import 'shared/widgets/nav_drawer.dart';
 
@@ -84,6 +93,9 @@ void main() {
     ),
   );
 
+  // 1. Initialize global BLoC observer
+  Bloc.observer = const GlobalBlocObserver();
+
   // ---------------------------------------------------------------------------
   // Redux Store — created ONCE at startup, lives for the whole app lifetime.
   //
@@ -93,6 +105,10 @@ void main() {
   final reduxStore = Store<AppState>(
     rootReducer,                    // Composed root reducer (counter + API)
     initialState: const AppState(), // Initial state (count: 0)
+    middleware: [
+      reduxLoggingMiddleware,
+      reduxCounterPersistenceMiddleware,
+    ], // Inject Redux middleware
   );
 
   // ---------------------------------------------------------------------------
@@ -104,6 +120,7 @@ void main() {
   runApp(
     // Riverpod: ProviderScope holds all provider state
     ProviderScope(
+      observers: const [GlobalProviderObserver()], // 3. Inject Riverpod logging observer
       child: StoreProvider<AppState>(
         // Redux: StoreProvider makes the Store available via StoreConnector
         store: reduxStore,
@@ -164,6 +181,9 @@ class StateManagementApp extends StatelessWidget {
         AppRoutes.getxApi:      (_) => const GetxApiPage(),
         AppRoutes.mobxApi:      (_) => const MobxApiPage(),
         AppRoutes.reduxApi:     (_) => const ReduxApiPage(),
+
+        // Debug Dashboard Route
+        AppRoutes.inspector:    (_) => const StateInspectorPage(),
       },
     );
   }

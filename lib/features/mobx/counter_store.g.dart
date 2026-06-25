@@ -54,6 +54,46 @@ mixin _$CounterStore on _CounterStore, Store {
     });
   }
 
+  late final _$historyAtom =
+      Atom(name: '_CounterStore.history', context: context);
+
+  @override
+  List<int> get history {
+    _$historyAtom.reportRead();
+    return super.history;
+  }
+
+  @override
+  set history(List<int> value) {
+    _$historyAtom.reportWrite(value, super.history, () {
+      super.history = value;
+    });
+  }
+
+  late final _$currentIndexAtom =
+      Atom(name: '_CounterStore.currentIndex', context: context);
+
+  @override
+  int get currentIndex {
+    _$currentIndexAtom.reportRead();
+    return super.currentIndex;
+  }
+
+  @override
+  set currentIndex(int value) {
+    _$currentIndexAtom.reportWrite(value, super.currentIndex, () {
+      super.currentIndex = value;
+    });
+  }
+
+  late final _$loadStateAsyncAction =
+      AsyncAction('_CounterStore.loadState', context: context);
+
+  @override
+  Future<void> loadState() {
+    return _$loadStateAsyncAction.run(() => super.loadState());
+  }
+
   late final _$_CounterStoreActionController =
       ActionController(name: '_CounterStore', context: context);
 
@@ -91,10 +131,45 @@ mixin _$CounterStore on _CounterStore, Store {
   }
 
   @override
+  void undo() {
+    final _$actionInfo =
+        _$_CounterStoreActionController.startAction(name: '_CounterStore.undo');
+    try {
+      return super.undo();
+    } finally {
+      _$_CounterStoreActionController.endAction(_$actionInfo);
+    }
+  }
+
+  @override
+  void redo() {
+    final _$actionInfo =
+        _$_CounterStoreActionController.startAction(name: '_CounterStore.redo');
+    try {
+      return super.redo();
+    } finally {
+      _$_CounterStoreActionController.endAction(_$actionInfo);
+    }
+  }
+
+  @override
+  void scrub(int index) {
+    final _$actionInfo = _$_CounterStoreActionController.startAction(
+        name: '_CounterStore.scrub');
+    try {
+      return super.scrub(index);
+    } finally {
+      _$_CounterStoreActionController.endAction(_$actionInfo);
+    }
+  }
+
+  @override
   String toString() {
     return '''
 count: ${count},
 lastAction: ${lastAction},
+history: ${history},
+currentIndex: ${currentIndex},
 isZero: ${isZero},
 isPositive: ${isPositive}
     ''';
